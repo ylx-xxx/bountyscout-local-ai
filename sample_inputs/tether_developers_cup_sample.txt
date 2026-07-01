@@ -1,0 +1,1 @@
+Tether Developers Cup. Tracks include QVAC, Pears, WDK, Local AI, P2P, wallets, edge AI, privacy. Builders should create useful applications and submit a working demo, open-source repository, and project description. Prize pool includes USDt rewards.

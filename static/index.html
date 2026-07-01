@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BountyScout Local AI</title>
+  <style>
+    :root { font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; background: #f7f7fb; color: #111827; }
+    header { padding: 36px 24px; background: #111827; color: white; }
+    header h1 { margin: 0 0 8px; font-size: 34px; }
+    header p { margin: 0; color: #d1d5db; max-width: 900px; }
+    main { padding: 24px; max-width: 1180px; margin: auto; }
+    .card { background: white; border: 1px solid #e5e7eb; border-radius: 16px; padding: 20px; margin-bottom: 18px; box-shadow: 0 8px 28px rgba(17,24,39,.05); }
+    label { display: block; font-weight: 700; margin-bottom: 8px; }
+    input, textarea { width: 100%; box-sizing: border-box; border: 1px solid #d1d5db; border-radius: 10px; padding: 12px; font-size: 15px; }
+    textarea { min-height: 160px; resize: vertical; }
+    button { border: 0; border-radius: 12px; padding: 12px 18px; font-weight: 800; cursor: pointer; background: #111827; color: white; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .metric { background: #f9fafb; border-radius: 12px; padding: 14px; }
+    .metric strong { display: block; font-size: 26px; }
+    .pill { display: inline-block; padding: 4px 10px; border-radius: 999px; background: #eef2ff; margin: 4px 6px 4px 0; font-size: 13px; }
+    pre { white-space: pre-wrap; background: #0b1020; color: #e5e7eb; border-radius: 14px; padding: 16px; overflow: auto; }
+    .warning { color: #92400e; background: #fffbeb; border: 1px solid #fde68a; padding: 12px; border-radius: 12px; }
+    .ok { color: #065f46; }
+    @media (max-width: 800px) { .grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BountyScout Local AI</h1>
+    <p>A privacy-first agent for hackathon and bounty go/no-go decisions. Paste a DoraHacks URL or bounty text, then generate a fast MVP plan and BUIDL submission draft.</p>
+  </header>
+
+  <main>
+    <section class="card">
+      <label for="url">Hackathon / Bounty URL</label>
+      <input id="url" placeholder="https://dorahacks.io/hackathon/tether-developers-cup/detail" />
+      <br><br>
+      <label for="text">Optional pasted page text</label>
+      <textarea id="text" placeholder="Paste challenge description, tracks, rules, prize info, judging criteria..."></textarea>
+      <br><br>
+      <button id="analyzeBtn" onclick="analyzeOpportunity()">Analyze Opportunity</button>
+    </section>
+
+    <div id="warning"></div>
+    <section id="results" style="display:none;">
+      <div class="grid">
+        <div class="card">
+          <h2>Decision</h2>
+          <div class="metric"><span>Total Score</span><strong id="totalScore">-</strong></div>
+          <div class="metric"><span>Decision</span><strong id="decision">-</strong></div>
+          <div class="grid">
+            <div class="metric">Fit: <b id="fit">-</b></div>
+            <div class="metric">Speed: <b id="speed">-</b></div>
+            <div class="metric">Prize: <b id="prize">-</b></div>
+            <div class="metric">Risk: <b id="risk">-</b></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Extracted Info</h2>
+          <p><b>Title:</b> <span id="title"></span></p>
+          <p><b>Prize:</b> <span id="prizeHint"></span></p>
+          <p><b>Deadline:</b> <span id="deadlineHint"></span></p>
+          <p><b>Tracks:</b> <span id="tracks"></span></p>
+          <p><b>Keywords:</b> <span id="keywords"></span></p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Recommended Project</h2>
+        <h3 id="projectName"></h3>
+        <p id="tagline"></p>
+        <p><b>Selected track:</b> <span id="selectedTrack"></span></p>
+        <div class="grid">
+          <div><h4>MVP Scope</h4><ul id="mvpScope"></ul></div>
+          <div><h4>Build Plan</h4><ul id="buildPlan"></ul></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>DoraHacks BUIDL Submission Draft</h2>
+        <pre id="submission"></pre>
+        <button onclick="copySubmission()">Copy Submission Draft</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    function listItems(items) {
+      return (items || []).map(x => `<li>${escapeHtml(x)}</li>`).join("");
+    }
+    function pills(items) {
+      return (items || []).map(x => `<span class="pill">${escapeHtml(x)}</span>`).join("");
+    }
+    function escapeHtml(str) {
+      return String(str ?? "").replace(/[&<>'"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[c]));
+    }
+    function makeSubmission(draft) {
+      return `Project Title:\n${draft.title}\n\nShort Description:\n${draft.short_description}\n\nProblem:\n${draft.problem}\n\nSolution:\n${draft.solution}\n\nLong Description:\n${draft.long_description}\n\nFeatures:\n${draft.features.map(x => '- ' + x).join('\n')}\n\nTech Stack:\n${draft.tech_stack.map(x => '- ' + x).join('\n')}\n\nDemo Script:\n${draft.demo_script.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n`;
+    }
+    async function analyzeOpportunity() {
+      const btn = document.getElementById('analyzeBtn');
+      btn.disabled = true;
+      btn.innerText = 'Analyzing...';
+      document.getElementById('warning').innerHTML = '';
+      try {
+        const res = await fetch('/api/analyze', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            url: document.getElementById('url').value.trim() || null,
+            text: document.getElementById('text').value.trim() || null,
+          })
+        });
+        const data = await res.json();
+        if (data.fetch_warning) {
+          document.getElementById('warning').innerHTML = `<div class="warning">${escapeHtml(data.fetch_warning)}</div>`;
+        }
+        const s = data.score;
+        const e = data.extracted;
+        const r = data.recommendation;
+        const d = data.submission_draft;
+        document.getElementById('results').style.display = 'block';
+        document.getElementById('totalScore').innerText = `${s.total}/100`;
+        document.getElementById('decision').innerText = s.decision;
+        document.getElementById('fit').innerText = s.fit;
+        document.getElementById('speed').innerText = s.speed;
+        document.getElementById('prize').innerText = s.prize;
+        document.getElementById('risk').innerText = s.risk;
+        document.getElementById('title').innerText = e.title;
+        document.getElementById('prizeHint').innerText = e.prize_hint;
+        document.getElementById('deadlineHint').innerText = e.deadline_hint;
+        document.getElementById('tracks').innerHTML = pills(e.tracks);
+        document.getElementById('keywords').innerHTML = pills(e.keywords);
+        document.getElementById('projectName').innerText = r.name;
+        document.getElementById('tagline').innerText = r.tagline;
+        document.getElementById('selectedTrack').innerText = r.selected_track;
+        document.getElementById('mvpScope').innerHTML = listItems(r.mvp_scope);
+        document.getElementById('buildPlan').innerHTML = listItems(r.build_plan);
+        document.getElementById('submission').innerText = makeSubmission(d);
+      } catch (err) {
+        document.getElementById('warning').innerHTML = `<div class="warning">Error: ${escapeHtml(err)}</div>`;
+      } finally {
+        btn.disabled = false;
+        btn.innerText = 'Analyze Opportunity';
+      }
+    }
+    function copySubmission() {
+      navigator.clipboard.writeText(document.getElementById('submission').innerText);
+      alert('Submission draft copied.');
+    }
+  </script>
+</body>
+</html>
